@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arrow's Edge VR — Meta Quest 3 Archery</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #050508; font-family: Georgia, serif; color: #e8d5a3; overflow: hidden; }
+  canvas { display: block; }
+  #overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 40%, #121228 0%, #050508 70%);
+    z-index: 100;
+  }
+  .logo-top { font-size: 0.62rem; letter-spacing: 0.65em; text-transform: uppercase; color: #4a3a20; margin-bottom: 1.5rem; }
+  #overlay h1 {
+    font-size: clamp(3rem, 10vw, 7rem); letter-spacing: 0.12em; text-transform: uppercase;
+    color: #e8d5a3; text-shadow: 0 0 60px rgba(232,213,163,0.3), 0 0 120px rgba(200,160,80,0.15); line-height: 1;
+  }
+  .subtitle { font-size: 0.72rem; letter-spacing: 0.55em; text-transform: uppercase; color: #5a4a28; margin: 1rem 0 3rem; }
+  .btn-row { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    background: transparent; border: 1px solid rgba(232,213,163,0.35); color: #e8d5a3;
+    padding: 13px 44px; font-family: Georgia, serif; font-size: 0.78rem;
+    letter-spacing: 0.35em; text-transform: uppercase; cursor: pointer; transition: all 0.3s;
+  }
+  .btn:hover { background: rgba(232,213,163,0.08); border-color: #e8d5a3; }
+  .btn.gold { border-color: rgba(200,160,80,0.6); color: #c8a050; }
+  .btn.gold:hover { background: rgba(200,160,80,0.1); border-color: #c8a050; }
+  .help { font-size: 0.65rem; letter-spacing: 0.1em; color: #3a2e18; margin-top: 2.5rem; text-align: center; line-height: 2.3; }
+  .help strong { color: #5a4a28; font-weight: normal; }
+
+  #hud { position: fixed; top: 0; left: 0; right: 0; display: none; padding: 18px 24px; justify-content: space-between; align-items: flex-start; z-index: 50; pointer-events: none; }
+  .hbox { background: rgba(0,0,0,0.55); border: 1px solid rgba(232,213,163,0.12); padding: 10px 18px; backdrop-filter: blur(8px); }
+  .hlabel { font-size: 0.52rem; letter-spacing: 0.5em; text-transform: uppercase; color: #5a4a28; }
+  .hval { font-size: 1.6rem; color: #e8d5a3; line-height: 1.2; }
+
+  #xhair { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 34px; height: 34px; display: none; pointer-events: none; z-index: 50; }
+  #xhair::before,#xhair::after { content: ''; position: absolute; background: rgba(232,213,163,0.65); }
+  #xhair::before { width: 1px; height: 100%; left: 50%; }
+  #xhair::after { height: 1px; width: 100%; top: 50%; }
+  #xhair .dot { position: absolute; width: 3px; height: 3px; background: #c8a050; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%,-50%); }
+
+  #msg { position: fixed; top: 48%; left: 50%; transform: translate(-50%,-50%); font-size: clamp(1.3rem,4vw,2.6rem); color: #c8a050; text-shadow: 0 0 40px rgba(200,160,80,0.9); text-transform: uppercase; letter-spacing: 0.3em; display: none; pointer-events: none; z-index: 60; }
+  @keyframes fadeMsg { 0%{opacity:0;transform:translate(-50%,-55%) scale(0.9)} 15%{opacity:1;transform:translate(-50%,-50%) scale(1)} 70%{opacity:1} 100%{opacity:0;transform:translate(-50%,-45%) scale(1.04)} }
+
+  #arrowsUI { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); display: none; gap: 5px; align-items: flex-end; z-index: 50; pointer-events: none; }
+  .ai { width: 3px; height: 26px; background: linear-gradient(to bottom, #c8a050, #7a5a20); border-radius: 2px; box-shadow: 0 0 4px rgba(200,160,80,0.4); transition: opacity 0.3s; }
+  .ai.used { opacity: 0.13; }
+
+  #rinfo { position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%); display: none; z-index: 50; font-size: 0.6rem; letter-spacing: 0.45em; text-transform: uppercase; color: #4a3a20; }
+
+  #drawbar { position: fixed; right: 22px; top: 50%; transform: translateY(-50%); width: 4px; height: 110px; background: rgba(255,255,255,0.05); display: none; z-index: 50; border-radius: 2px; overflow: hidden; }
+  #drawfill { position: absolute; bottom: 0; width: 100%; background: linear-gradient(to top, #c8a050, #ffe060); border-radius: 2px; height: 0%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="overlay">
+  <div class="logo-top">Meta Quest 3 · WebXR</div>
+  <h1>Arrow's Edge</h1>
+  <div class="subtitle">Forest Archery Range</div>
+  <div class="btn-row">
+    <button class="btn gold" id="startBtn">Enter Range</button>
+    <button class="btn" id="vrBtn">Enter VR</button>
+  </div>
+  <div class="help">
+    <strong>Desktop:</strong> Click canvas to lock · Hold LMB or Space to draw · Release to fire<br>
+    <strong>VR (Quest 3):</strong> Right grip = hold bow · Left grip + pull back = draw · Release = fire
+  </div>
+</div>
+
+<div id="hud">
+  <div class="hbox"><div class="hlabel">Score</div><div class="hval" id="scoreVal">0</div></div>
+  <div class="hbox"><div class="hlabel">Round</div><div class="hval" id="roundVal">1 / 5</div></div>
+  <div class="hbox"><div class="hlabel">Wind</div><div class="hval" id="windVal">— 0</div></div>
+</div>
+
+<div id="xhair"><div class="dot"></div></div>
+<div id="msg"></div>
+<div id="arrowsUI"></div>
+<div id="rinfo"></div>
+<div id="drawbar"><div id="drawfill"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+'use strict';
+
+// ─── Renderer ────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.setSize(innerWidth, innerHeight);
+
+// ─── Scene / Camera ─────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050508, 0.016);
+scene.background = new THREE.Color(0x050508);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.01, 400);
+camera.position.set(0, 1.6, 0);
+scene.add(camera);
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ─── Lighting ────────────────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x181828, 1.0));
+const moon = new THREE.DirectionalLight(0x7080c0, 1.4);
+moon.position.set(-15, 25, 5);
+moon.castShadow = true;
+moon.shadow.mapSize.set(2048, 2048);
+Object.assign(moon.shadow.camera, { near: 1, far: 150, left: -40, right: 40, top: 40, bottom: -40 });
+scene.add(moon);
+
+const torchLights = [];
+function addTorch(x, z) {
+  const l = new THREE.PointLight(0xd07020, 2.4, 18);
+  l.position.set(x, 2.8, z);
+  scene.add(l);
+  torchLights.push(l);
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.06, 3, 7),
+    new THREE.MeshStandardMaterial({ color: 0x3a2010, roughness: 1 })
+  );
+  post.position.set(x, 1.5, z); post.castShadow = true; scene.add(post);
+  const flame = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff8020 })
+  );
+  flame.position.set(x, 3.1, z); scene.add(flame);
+}
+[[-5,-1],[5,-1],[-5,-20],[5,-20],[-5,-40],[5,-40]].forEach(([x,z]) => addTorch(x,z));
+
+// ─── Ground ──────────────────────────────────────────────────────────────────
+const gGeo = new THREE.PlaneGeometry(120, 120, 30, 30);
+const gp = gGeo.attributes.position;
+for (let i = 0; i < gp.count; i++) gp.setY(i, Math.sin(gp.getX(i)*0.25)*0.25 + Math.cos(gp.getZ(i)*0.18)*0.18);
+gGeo.computeVertexNormals();
+const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ color: 0x0c190c, roughness: 0.95 }));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+
+const lane = new THREE.Mesh(
+  new THREE.PlaneGeometry(3.5, 55),
+  new THREE.MeshStandardMaterial({ color: 0x091408, roughness: 0.9 })
+);
+lane.rotation.x = -Math.PI/2; lane.position.set(0, 0.005, -24); scene.add(lane);
+
+// ─── Stars ───────────────────────────────────────────────────────────────────
+const sp = new Float32Array(4000*3);
+for (let i=0;i<4000;i++) {
+  const t=Math.random()*Math.PI*2, ph=Math.acos(2*Math.random()-1), r=180+Math.random()*40;
+  sp[i*3]=r*Math.sin(ph)*Math.cos(t); sp[i*3+1]=Math.abs(r*Math.sin(ph)*Math.sin(t))+8; sp[i*3+2]=r*Math.cos(ph);
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(sp,3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, sizeAttenuation: true })));
+
+// Moon disc
+const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(5,32), new THREE.MeshBasicMaterial({ color: 0xd0d8f0 }));
+moonDisc.position.set(-60, 80, -100); moonDisc.lookAt(0,0,0); scene.add(moonDisc);
+
+// ─── Trees ───────────────────────────────────────────────────────────────────
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2a1808, roughness: 1 });
+const foliageMat = new THREE.MeshStandardMaterial({ color: 0x081a08, roughness: 0.85 });
+function addTree(x, z, h) {
+  h = h || (3.5 + Math.random() * 3);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.15, h*0.5, 7), trunkMat);
+  trunk.position.set(x, h*0.25, z); trunk.castShadow = true; scene.add(trunk);
+  for (let i = 0; i < 3; i++) {
+    const r = (3-i)*0.6;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h*0.38, 8), foliageMat);
+    cone.position.set(x, h*0.38 + i*h*0.22, z); cone.castShadow = true; scene.add(cone);
+  }
+}
+for (let i = 0; i < 60; i++) {
+  const a = (i/60)*Math.PI*2, r = 14+Math.random()*14, ox = Math.random()*4-2;
+  addTree(Math.cos(a)*r+ox, Math.sin(a)*r-20+ox);
+}
+
+// Distance markers
+for (let d=10; d<=50; d+=10) {
+  const mk = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.35, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0xc8a050, emissive: 0xc8a050, emissiveIntensity: 0.4 })
+  );
+  mk.position.set(2.2, 0.175, -d); scene.add(mk);
+}
+
+// ─── Target ──────────────────────────────────────────────────────────────────
+class Target {
+  constructor(distance) {
+    this.distance = distance;
+    this.alive = true;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.group.position.set(0, 1.45, -distance);
+    this._build();
+  }
+  _build() {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.055, 3.2, 7),
+      new THREE.MeshStandardMaterial({ color: 0x3a2010, roughness: 1 })
+    );
+    post.position.y = -1.6; post.castShadow = true; this.group.add(post);
+
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 1.8, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0x4a3010, roughness: 0.7 })
+    );
+    board.castShadow = true; this.group.add(board);
+
+    const rings = [
+      { r: 0.85, color: 0xf0f0f0, pts: 1 },
+      { r: 0.68, color: 0x1a1a1a, pts: 3 },
+      { r: 0.51, color: 0x1a44cc, pts: 5 },
+      { r: 0.34, color: 0xcc1a1a, pts: 7 },
+      { r: 0.17, color: 0xffd700, pts: 10 },
+    ];
+    this.hitZones = rings.map(({ r, color, pts }) => {
+      const m = new THREE.Mesh(
+        new THREE.CircleGeometry(r, 48),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.55, side: THREE.DoubleSide })
+      );
+      m.position.z = 0.035; m.userData = { pts, r }; this.group.add(m); return m;
+    });
+    [0.85, 0.68, 0.51, 0.34, 0.17].forEach(r => {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(r-0.008, r+0.008, 48),
+        new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide })
+      );
+      ring.position.z = 0.04; this.group.add(ring);
+    });
+  }
+  checkHit(worldPoint) {
+    const local = this.group.worldToLocal(worldPoint.clone());
+    const d = Math.sqrt(local.x*local.x + local.y*local.y);
+    for (const z of this.hitZones) { if (d <= z.userData.r) return z.userData.pts; }
+    if (d < 1.0) return 0;
+    return null;
+  }
+  flash(pts) {
+    const colors = { 1:0xffffff, 3:0x7777ff, 5:0x44aaff, 7:0xff5555, 10:0xffd700 };
+    const ov = new THREE.Mesh(
+      new THREE.CircleGeometry(0.87, 48),
+      new THREE.MeshBasicMaterial({ color: colors[pts]||0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide })
+    );
+    ov.position.z = 0.055; this.group.add(ov);
+    let o = 0.75;
+    const fade = () => { o -= 0.045; if (ov.material) ov.material.opacity = o; if (o > 0) requestAnimationFrame(fade); else this.group.remove(ov); };
+    requestAnimationFrame(fade);
+  }
+  wobble() {
+    let t = 0;
+    const step = () => { t += 0.12; this.group.rotation.z = Math.sin(t*9)*0.06*Math.exp(-t*0.45); if (t < 5) requestAnimationFrame(step); else this.group.rotation.z = 0; };
+    step();
+  }
+  destroy() { scene.remove(this.group); this.alive = false; }
+}
+
+// ─── Arrow ───────────────────────────────────────────────────────────────────
+class Arrow {
+  constructor(origin, direction, power) {
+    this.alive = true; this.stuck = false; this.lifeTime = 0;
+    this.group = new THREE.Group();
+    this.velocity = direction.clone().normalize().multiplyScalar(38 * (power || 1));
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.007, 0.007, 0.72, 6),
+      new THREE.MeshStandardMaterial({ color: 0xaa8030, roughness: 0.5, metalness: 0.2 })
+    );
+    shaft.rotation.x = Math.PI/2; this.group.add(shaft);
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.013, 0.07, 6),
+      new THREE.MeshStandardMaterial({ color: 0xd0d0d0, roughness: 0.2, metalness: 0.8 })
+    );
+    tip.rotation.x = -Math.PI/2; tip.position.z = 0.395; this.group.add(tip);
+    for (let i=0;i<3;i++) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.001, 0.055, 0.12), new THREE.MeshStandardMaterial({ color: 0xcc1a1a }));
+      f.rotation.z = (i/3)*Math.PI*2; f.position.z = -0.28; this.group.add(f);
+    }
+    this.group.position.copy(origin);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1), direction.clone().normalize());
+    this.group.quaternion.copy(q);
+    scene.add(this.group);
+  }
+  update(dt, wind) {
+    if (this.stuck) return;
+    this.lifeTime += dt;
+    this.velocity.y -= 9.8 * dt;
+    this.velocity.addScaledVector(wind, dt);
+    this.group.position.addScaledVector(this.velocity, dt);
+    if (this.velocity.lengthSq() > 0.001) {
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1), this.velocity.clone().normalize());
+      this.group.quaternion.slerp(q, 0.25);
+    }
+    if (this.group.position.y < 0.05) {
+      this.group.position.y = 0.05; this.velocity.set(0,0,0); this.stuck = true;
+      setTimeout(() => { scene.remove(this.group); this.alive = false; }, 6000);
+    }
+    if (this.lifeTime > 10) { scene.remove(this.group); this.alive = false; }
+  }
+}
+
+// ─── Bow visual ───────────────────────────────────────────────────────────────
+function buildBow() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x4a2a08, roughness: 0.7, metalness: 0.1 });
+  const buildLimb = (sign) => {
+    const pts = [];
+    for (let i=0;i<=12;i++) { const t=i/12; pts.push(new THREE.Vector3(-0.04+t*0.04, sign*(0.04+t*0.27), 0)); }
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.012, 6, false);
+    return new THREE.Mesh(tube, mat);
+  };
+  g.add(buildLimb(1)); g.add(buildLimb(-1));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.18,8), new THREE.MeshStandardMaterial({ color: 0x6a3a10, roughness: 0.6 })));
+  const strPts = [new THREE.Vector3(0,0.31,0), new THREE.Vector3(0,0,0), new THREE.Vector3(0,-0.31,0)];
+  const strGeo = new THREE.BufferGeometry().setFromPoints(strPts);
+  const strLine = new THREE.Line(strGeo, new THREE.LineBasicMaterial({ color: 0xd8c890 }));
+  g.add(strLine); g.userData.strLine = strLine;
+  // Nocked arrow
+  const na = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.006,0.006,0.72,6),
+    new THREE.MeshStandardMaterial({ color: 0xaa8030, roughness: 0.5 })
+  );
+  na.rotation.x = Math.PI/2; g.add(na); g.userData.nockedArrow = na;
+  return g;
+}
+
+const bowGroup = buildBow();
+bowGroup.position.set(0.22, -0.18, -0.44);
+bowGroup.rotation.set(0.05, 0.1, 0);
+camera.add(bowGroup);
+
+// ─── Game State ───────────────────────────────────────────────────────────────
+const ROUNDS = [
+  { distance:10, arrows:6, moving:false, label:'Close Range · 10m' },
+  { distance:20, arrows:6, moving:false, label:'Mid Range · 20m' },
+  { distance:30, arrows:5, moving:true,  label:'Moving Target · 30m' },
+  { distance:40, arrows:5, moving:true,  label:'Long Shot · 40m' },
+  { distance:25, arrows:4, moving:true,  label:'Final Sprint · 25m' },
+];
+const gs = {
+  active:false, round:0, score:0, arrowsLeft:6,
+  drawing:false, drawProg:0,
+  arrows:[], target:null,
+  wind: new THREE.Vector3(0,0,0),
+  vrSession:null, vrBowGrip:null, vrDrawGrip:null,
+  vrGripping:false, vrDrawing:false
+};
+
+// ─── Desktop Controls ─────────────────────────────────────────────────────────
+let yaw=0, pitch=0, locked=false;
+document.addEventListener('pointerlockchange', () => { locked = !!document.pointerLockElement; });
+document.addEventListener('mousemove', e => {
+  if (!locked || !gs.active) return;
+  yaw -= e.movementX * 0.0022;
+  pitch -= e.movementY * 0.0022;
+  pitch = Math.max(-0.55, Math.min(0.55, pitch));
+});
+canvas.addEventListener('click', () => { if (gs.active && !gs.vrSession) canvas.requestPointerLock(); });
+document.addEventListener('mousedown', e => { if (gs.active && locked && e.button===0) gs.drawing=true; });
+document.addEventListener('mouseup', e => {
+  if (e.button!==0) return;
+  if (gs.drawing && gs.drawProg > 0.12) fireArrow();
+  gs.drawing=false; gs.drawProg=0;
+  document.getElementById('drawfill').style.height='0%';
+});
+let spaceDown=false;
+document.addEventListener('keydown', e => {
+  if (e.code==='Space' && gs.active && locked && !spaceDown) { spaceDown=true; gs.drawing=true; }
+  if (e.code==='Escape' && locked) document.exitPointerLock();
+});
+document.addEventListener('keyup', e => {
+  if (e.code==='Space') {
+    spaceDown=false;
+    if (gs.drawing && gs.drawProg > 0.12) fireArrow();
+    gs.drawing=false; gs.drawProg=0;
+    document.getElementById('drawfill').style.height='0%';
+  }
+});
+
+// ─── HUD ──────────────────────────────────────────────────────────────────────
+function updateHUD() {
+  document.getElementById('scoreVal').textContent = gs.score;
+  document.getElementById('roundVal').textContent = (gs.round+1)+' / '+ROUNDS.length;
+  const spd = Math.round(Math.sqrt(gs.wind.x**2+gs.wind.z**2)*10)/10;
+  const a = Math.atan2(gs.wind.x, gs.wind.z);
+  const dirs = ['↑','↗','→','↘','↓','↙','←','↖'];
+  const d = dirs[Math.round(((a+Math.PI)/(Math.PI*2))*8)%8];
+  document.getElementById('windVal').textContent = d+' '+spd;
+}
+function refreshArrows() {
+  const el = document.getElementById('arrowsUI'); el.innerHTML=''; el.style.display='flex';
+  for (let i=0; i<ROUNDS[gs.round].arrows; i++) {
+    const d=document.createElement('div');
+    d.className='ai'+(i>=gs.arrowsLeft?' used':''); el.appendChild(d);
+  }
+}
+let msgT;
+function showMsg(text, dur) {
+  dur=dur||1800;
+  const el=document.getElementById('msg');
+  el.textContent=text; el.style.display='block';
+  el.style.animation='none'; void el.offsetWidth;
+  el.style.animation='fadeMsg '+(dur/1000)+'s ease-out forwards';
+  clearTimeout(msgT); msgT=setTimeout(() => el.style.display='none', dur);
+}
+
+// ─── Round Management ─────────────────────────────────────────────────────────
+function startRound() {
+  const r = ROUNDS[gs.round];
+  if (gs.target) gs.target.destroy();
+  gs.target = new Target(r.distance);
+  gs.arrowsLeft = r.arrows;
+  gs.wind.set((Math.random()-0.5)*5, 0, (Math.random()-0.5)*3);
+  gs.arrows.forEach(a => scene.remove(a.group)); gs.arrows=[];
+  updateHUD(); refreshArrows();
+  document.getElementById('rinfo').textContent = r.distance+'m · '+r.arrows+' arrows';
+  document.getElementById('rinfo').style.display='block';
+  showMsg(r.label, 2200);
+}
+function nextRound() {
+  gs.round++;
+  if (gs.round>=ROUNDS.length) endGame(); else startRound();
+}
+function endGame() {
+  const g = gs.score>=180?'Grand Master':gs.score>=130?'Expert Archer':gs.score>=80?'Journeyman':'Apprentice';
+  showMsg(g+' · '+gs.score+' pts', 5000);
+  setTimeout(() => {
+    gs.active=false;
+    ['hud','xhair','arrowsUI','rinfo','drawbar'].forEach(id => document.getElementById(id).style.display='none');
+    document.getElementById('overlay').style.display='flex';
+    if (document.pointerLockElement) document.exitPointerLock();
+    gs.score=0; gs.round=0;
+  }, 5500);
+}
+
+// ─── Fire Arrow ───────────────────────────────────────────────────────────────
+function fireArrow(vrOrigin, vrDir) {
+  if (gs.arrowsLeft<=0||!gs.active) return;
+  gs.arrowsLeft--; refreshArrows();
+
+  let origin, dir;
+  if (vrOrigin&&vrDir) {
+    origin=vrOrigin; dir=vrDir;
+  } else {
+    origin=camera.position.clone(); origin.y-=0.05;
+    dir=new THREE.Vector3(0,0,-1).applyEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));
+  }
+  const power = 0.55 + gs.drawProg*0.45;
+  const arrow = new Arrow(origin, dir, power);
+  gs.arrows.push(arrow);
+
+  const detect = () => {
+    if (!arrow.alive||arrow.stuck||!gs.target) return;
+    if (gs.target.group.position.distanceTo(arrow.group.position)<1.1) {
+      const result = gs.target.checkHit(arrow.group.position);
+      if (result!==null) {
+        arrow.stuck=true; arrow.velocity.set(0,0,0);
+        gs.target.group.attach(arrow.group); arrow.group.position.z=0.05;
+        if (result>0) {
+          gs.score+=result; updateHUD(); gs.target.flash(result); gs.target.wobble();
+          const labels={1:'White · 1pt',3:'Black · 3',5:'Blue · 5',7:'Red · 7',10:'GOLD! · 10pts'};
+          showMsg(labels[result]||'+'+result, 1600);
+        } else { showMsg('Miss!', 1000); }
+        return;
+      }
+    }
+    if (arrow.alive&&!arrow.stuck) requestAnimationFrame(detect);
+  };
+  requestAnimationFrame(detect);
+
+  gs.drawProg=0; document.getElementById('drawfill').style.height='0%';
+  if (gs.arrowsLeft===0) setTimeout(nextRound, 2500);
+}
+
+// ─── Start Game ───────────────────────────────────────────────────────────────
+function startGame() {
+  gs.active=true; gs.score=0; gs.round=0;
+  yaw=0; pitch=0; camera.rotation.set(0,0,0);
+  document.getElementById('overlay').style.display='none';
+  document.getElementById('hud').style.display='flex';
+  document.getElementById('xhair').style.display=gs.vrSession?'none':'block';
+  document.getElementById('drawbar').style.display='block';
+  startRound();
+}
+document.getElementById('startBtn').addEventListener('click', startGame);
+
+// ─── WebXR ────────────────────────────────────────────────────────────────────
+async function startVR() {
+  if (!navigator.xr) { alert('WebXR not available.\n\nOpen this page in the Meta Quest Browser or a WebXR browser.'); return; }
+  const ok = await navigator.xr.isSessionSupported('immersive-vr').catch(()=>false);
+  if (!ok) { alert('Immersive VR not supported on this device.'); return; }
+
+  renderer.xr.enabled = true;
+  renderer.setAnimationLoop(vrTick);
+
+  const session = await navigator.xr.requestSession('immersive-vr', {
+    requiredFeatures: ['local-floor'],
+    optionalFeatures: ['bounded-floor', 'hand-tracking']
+  });
+  gs.vrSession=session;
+  renderer.xr.setSession(session);
+
+  const c0=renderer.xr.getController(0), c1=renderer.xr.getController(1);
+  scene.add(c0,c1);
+  const g0=renderer.xr.getControllerGrip(0), g1=renderer.xr.getControllerGrip(1);
+  scene.add(g0,g1);
+  gs.vrBowGrip=g0; gs.vrDrawGrip=g1;
+
+  // Right hand: bow
+  const vb=buildBow(); vb.rotation.set(Math.PI/2,0,0); g0.add(vb);
+  // Left hand: draw indicator
+  const ball=new THREE.Mesh(new THREE.SphereGeometry(0.04,8,8), new THREE.MeshStandardMaterial({ color:0xc8a050, roughness:0.4 }));
+  g1.add(ball);
+
+  c0.addEventListener('squeezestart',()=>{ gs.vrGripping=true; });
+  c0.addEventListener('squeezeend',()=>{ if(gs.vrDrawing&&gs.active) vrFire(); gs.vrGripping=false; gs.vrDrawing=false; });
+  c1.addEventListener('squeezestart',()=>{ gs.vrDrawing=true; });
+  c1.addEventListener('squeezeend',()=>{ if(gs.vrGripping&&gs.active) vrFire(); gs.vrDrawing=false; });
+  c0.addEventListener('selectstart',()=>{ gs.vrGripping=true; });
+  c0.addEventListener('selectend',()=>{ if(gs.vrDrawing&&gs.active) vrFire(); gs.vrGripping=false; gs.vrDrawing=false; });
+  c1.addEventListener('selectstart',()=>{ gs.vrDrawing=true; });
+  c1.addEventListener('selectend',()=>{ if(gs.vrGripping&&gs.active) vrFire(); gs.vrDrawing=false; });
+
+  session.addEventListener('end',()=>{
+    gs.vrSession=null; renderer.xr.enabled=false; renderer.setAnimationLoop(null);
+    scene.remove(c0,c1,g0,g1);
+  });
+  startGame();
+}
+function vrFire() {
+  if (!gs.vrBowGrip||!gs.vrDrawGrip) return;
+  const bp=new THREE.Vector3(), dp=new THREE.Vector3();
+  gs.vrBowGrip.getWorldPosition(bp); gs.vrDrawGrip.getWorldPosition(dp);
+  gs.drawProg=Math.min(bp.distanceTo(dp)*2.5,1);
+  fireArrow(bp, bp.clone().sub(dp).normalize());
+}
+document.getElementById('vrBtn').addEventListener('click', startVR);
+
+// ─── Main Loop ────────────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+let phase = 0;
+
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  phase += dt;
+
+  // Torch flicker
+  torchLights.forEach((l,i)=>{ l.intensity=2.2+Math.sin(phase*(6.3+i*1.1))*0.4+Math.sin(phase*(10+i*1.7))*0.15; });
+
+  if (gs.active && !gs.vrSession) {
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+    if (gs.drawing && gs.arrowsLeft>0) {
+      gs.drawProg=Math.min(gs.drawProg+dt*1.3,1);
+      document.getElementById('drawfill').style.height=(gs.drawProg*100)+'%';
+      const sl=bowGroup.userData.strLine;
+      if (sl) { const pull=gs.drawProg*0.12; sl.geometry.setFromPoints([new THREE.Vector3(0,0.31,0),new THREE.Vector3(pull,0,0),new THREE.Vector3(0,-0.31,0)]); }
+      bowGroup.position.set(0.16,-0.2,-0.41);
+    } else {
+      gs.drawProg=Math.max(gs.drawProg-dt*4,0);
+      bowGroup.position.set(0.22,-0.18,-0.44);
+      const sl=bowGroup.userData.strLine;
+      if (sl) sl.geometry.setFromPoints([new THREE.Vector3(0,0.31,0),new THREE.Vector3(0,0,0),new THREE.Vector3(0,-0.31,0)]);
+    }
+    bowGroup.rotation.x=0.05+Math.sin(phase*0.7)*0.009;
+    bowGroup.rotation.y=0.1+Math.sin(phase*0.5)*0.009;
+  }
+
+  if (gs.target && gs.round<ROUNDS.length && ROUNDS[gs.round].moving) {
+    gs.target.group.position.x=Math.sin(phase*0.55)*1.9;
+  }
+
+  const wf=gs.wind.clone().multiplyScalar(0.18);
+  gs.arrows=gs.arrows.filter(a=>{ if(a.alive&&!a.stuck) a.update(dt,wf); return a.alive; });
+  renderer.render(scene, camera);
+}
+
+function vrTick() {
+  const dt=Math.min(clock.getDelta(),0.05); phase+=dt;
+  torchLights.forEach((l,i)=>{ l.intensity=2.2+Math.sin(phase*(6.3+i*1.1))*0.4; });
+  if (gs.active && gs.vrBowGrip && gs.vrDrawGrip && (gs.vrGripping||gs.vrDrawing)) {
+    const bp=new THREE.Vector3(),dp=new THREE.Vector3();
+    gs.vrBowGrip.getWorldPosition(bp); gs.vrDrawGrip.getWorldPosition(dp);
+    gs.drawProg=Math.min(bp.distanceTo(dp)*2.5,1);
+  }
+  if (gs.target && gs.round<ROUNDS.length && ROUNDS[gs.round].moving) gs.target.group.position.x=Math.sin(phase*0.55)*1.9;
+  const wf=gs.wind.clone().multiplyScalar(0.18);
+  gs.arrows=gs.arrows.filter(a=>{ if(a.alive&&!a.stuck) a.update(dt,wf); return a.alive; });
+  renderer.render(scene, camera);
+}
+
+renderer.setAnimationLoop(tick);
+})();
+</script>
+</body>
+</html>
